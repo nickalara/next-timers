@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 
 interface TimerProps {
   id: string;
@@ -8,7 +8,9 @@ interface TimerProps {
   onDelete: (id: string) => void;
   onLabelChange: (id: string, label: string) => void;
   initialTime?: number;
-  onTimeUpdate?: (time: number) => void;
+  isRunning?: boolean;
+  onTimerControl?: (id: string, action: 'start' | 'stop' | 'reset') => void;
+  readOnly?: boolean;
 }
 
 export default function Timer({
@@ -17,40 +19,16 @@ export default function Timer({
   onDelete,
   onLabelChange,
   initialTime = 0,
-  onTimeUpdate
+  isRunning = false,
+  onTimerControl,
+  readOnly = false
 }: TimerProps) {
   const [time, setTime] = useState(initialTime);
-  const [isRunning, setIsRunning] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
-  const intervalRef = useRef<NodeJS.Timeout | null>(null);
 
   useEffect(() => {
     setTime(initialTime);
   }, [initialTime]);
-
-  useEffect(() => {
-    if (isRunning) {
-      intervalRef.current = setInterval(() => {
-        setTime(prevTime => {
-          const newTime = prevTime + 1;
-          if (onTimeUpdate) {
-            onTimeUpdate(newTime);
-          }
-          return newTime;
-        });
-      }, 1000);
-    } else {
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
-      }
-    }
-
-    return () => {
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
-      }
-    };
-  }, [isRunning, onTimeUpdate]);
 
   const formatTime = (seconds: number) => {
     const hours = Math.floor(seconds / 3600);
@@ -60,14 +38,14 @@ export default function Timer({
   };
 
   const handleStartStop = () => {
-    setIsRunning(!isRunning);
+    if (onTimerControl && !readOnly) {
+      onTimerControl(id, isRunning ? 'stop' : 'start');
+    }
   };
 
   const handleReset = () => {
-    setIsRunning(false);
-    setTime(0);
-    if (onTimeUpdate) {
-      onTimeUpdate(0);
+    if (onTimerControl && !readOnly) {
+      onTimerControl(id, 'reset');
     }
   };
 
@@ -79,7 +57,7 @@ export default function Timer({
   return (
     <div className="bg-white dark:bg-gray-800 rounded-lg shadow-md p-6 border border-gray-200 dark:border-gray-700">
       <div className="flex justify-between items-start mb-4">
-        {isEditing ? (
+        {isEditing && !readOnly ? (
           <form onSubmit={handleLabelSubmit} className="flex-1 mr-2">
             <input
               type="text"
@@ -92,18 +70,27 @@ export default function Timer({
           </form>
         ) : (
           <h3
-            className="text-lg font-semibold text-gray-900 dark:text-white cursor-pointer flex-1 mr-2"
-            onClick={() => setIsEditing(true)}
+            className={`text-lg font-semibold text-gray-900 dark:text-white flex-1 mr-2 ${
+              readOnly ? '' : 'cursor-pointer'
+            }`}
+            onClick={() => !readOnly && setIsEditing(true)}
           >
             {label}
+            {readOnly && (
+              <span className="ml-2 text-xs text-gray-500 dark:text-gray-400 font-normal">
+                (Historical)
+              </span>
+            )}
           </h3>
         )}
-        <button
-          onClick={() => onDelete(id)}
-          className="text-red-500 hover:text-red-700 text-sm"
-        >
-          ✕
-        </button>
+        {!readOnly && (
+          <button
+            onClick={() => onDelete(id)}
+            className="text-red-500 hover:text-red-700 text-sm"
+          >
+            ✕
+          </button>
+        )}
       </div>
 
       <div className="text-center">
@@ -111,25 +98,31 @@ export default function Timer({
           {formatTime(time)}
         </div>
 
-        <div className="flex gap-3 justify-center">
-          <button
-            onClick={handleStartStop}
-            className={`px-6 py-2 rounded-lg font-medium transition-colors ${
-              isRunning
-                ? 'bg-red-500 hover:bg-red-600 text-white'
-                : 'bg-green-500 hover:bg-green-600 text-white'
-            }`}
-          >
-            {isRunning ? 'Stop' : 'Start'}
-          </button>
+        {!readOnly ? (
+          <div className="flex gap-3 justify-center">
+            <button
+              onClick={handleStartStop}
+              className={`px-6 py-2 rounded-lg font-medium transition-colors ${
+                isRunning
+                  ? 'bg-red-500 hover:bg-red-600 text-white'
+                  : 'bg-green-500 hover:bg-green-600 text-white'
+              }`}
+            >
+              {isRunning ? 'Stop' : 'Start'}
+            </button>
 
-          <button
-            onClick={handleReset}
-            className="px-6 py-2 bg-gray-500 hover:bg-gray-600 text-white rounded-lg font-medium transition-colors"
-          >
-            Reset
-          </button>
-        </div>
+            <button
+              onClick={handleReset}
+              className="px-6 py-2 bg-gray-500 hover:bg-gray-600 text-white rounded-lg font-medium transition-colors"
+            >
+              Reset
+            </button>
+          </div>
+        ) : (
+          <div className="text-center text-gray-500 dark:text-gray-400 text-sm">
+            Historical timer - read only
+          </div>
+        )}
       </div>
     </div>
   );

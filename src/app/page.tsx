@@ -26,13 +26,58 @@ export default function Home() {
   const [allTimers, setAllTimers] = useState<TimerStorage>({});
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
 
+  // Global timer tracking for persistence across date switches
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setAllTimers(prevTimers => {
+        const updatedTimers = { ...prevTimers };
+        let hasUpdates = false;
+
+        // Update all running timers across all dates
+        Object.keys(updatedTimers).forEach(date => {
+          updatedTimers[date] = updatedTimers[date].map(timer => {
+            if (timer.isRunning && timer.startTime) {
+              const now = Date.now();
+              const newTotalTime = timer.totalTime + Math.floor((now - timer.startTime) / 1000);
+              hasUpdates = true;
+              return {
+                ...timer,
+                totalTime: newTotalTime,
+                startTime: now // Reset start time for next calculation
+              };
+            }
+            return timer;
+          });
+        });
+
+        return hasUpdates ? updatedTimers : prevTimers;
+      });
+    }, 1000);
+
+    return () => clearInterval(interval);
+  }, []);
+
   // Load timers from localStorage on mount
   useEffect(() => {
     const savedTimers = localStorage.getItem('timerData');
     if (savedTimers) {
       try {
         const parsed = JSON.parse(savedTimers);
-        setAllTimers(parsed);
+        // Update start times for any running timers to current time
+        const now = Date.now();
+        const updatedTimers = { ...parsed };
+        Object.keys(updatedTimers).forEach(date => {
+          updatedTimers[date] = updatedTimers[date].map((timer: TimerData) => {
+            if (timer.isRunning) {
+              return {
+                ...timer,
+                startTime: now
+              };
+            }
+            return timer;
+          });
+        });
+        setAllTimers(updatedTimers);
       } catch (error) {
         console.error('Failed to parse saved timers:', error);
       }
@@ -45,6 +90,7 @@ export default function Home() {
   }, [allTimers]);
 
   const currentTimers = allTimers[selectedDate] || [];
+  const isToday = selectedDate === new Date().toISOString().split('T')[0];
 
   const addTimer = () => {
     const newTimer: TimerData = {
@@ -84,6 +130,46 @@ export default function Home() {
         timer.id === id ? { ...timer, ...updates } : timer
       )
     }));
+  };
+
+  const handleTimerControl = (id: string, action: 'start' | 'stop' | 'reset') => {
+    setAllTimers(prev => {
+      const updatedTimers = { ...prev };
+
+      // Find and update the timer across all dates
+      Object.keys(updatedTimers).forEach(date => {
+        updatedTimers[date] = updatedTimers[date].map(timer => {
+          if (timer.id === id) {
+            switch (action) {
+              case 'start':
+                return {
+                  ...timer,
+                  isRunning: true,
+                  startTime: Date.now()
+                };
+              case 'stop':
+                return {
+                  ...timer,
+                  isRunning: false,
+                  startTime: undefined
+                };
+              case 'reset':
+                return {
+                  ...timer,
+                  isRunning: false,
+                  totalTime: 0,
+                  startTime: undefined
+                };
+              default:
+                return timer;
+            }
+          }
+          return timer;
+        });
+      });
+
+      return updatedTimers;
+    });
   };
 
   const datesWithTimers = Object.keys(allTimers).filter(date =>
@@ -147,13 +233,20 @@ export default function Home() {
               </div>
             </div>
             <div className="flex justify-center">
-              <button
-                onClick={addTimer}
-                className="px-6 py-3 bg-blue-500 hover:bg-blue-600 text-white rounded-lg font-medium transition-colors flex items-center gap-2"
-              >
-                <span className="text-xl">+</span>
-                Add Timer
-              </button>
+              {isToday ? (
+                <button
+                  onClick={addTimer}
+                  className="px-6 py-3 bg-blue-500 hover:bg-blue-600 text-white rounded-lg font-medium transition-colors flex items-center gap-2"
+                >
+                  <span className="text-xl">+</span>
+                  Add Timer
+                </button>
+              ) : (
+                <div className="px-6 py-3 bg-gray-300 dark:bg-gray-600 text-gray-600 dark:text-gray-400 rounded-lg font-medium flex items-center gap-2 cursor-not-allowed">
+                  <span className="text-xl">📅</span>
+                  Historical View
+                </div>
+              )}
             </div>
           </div>
 
@@ -166,7 +259,9 @@ export default function Home() {
                 onDelete={deleteTimer}
                 onLabelChange={updateTimerLabel}
                 initialTime={timer.totalTime}
-                onTimeUpdate={(totalTime) => updateTimer(timer.id, { totalTime })}
+                isRunning={timer.isRunning}
+                onTimerControl={handleTimerControl}
+                readOnly={!isToday}
               />
             ))}
           </div>
